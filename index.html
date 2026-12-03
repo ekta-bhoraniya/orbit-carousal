@@ -1,0 +1,461 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Orbit Carousel</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: quiet, cinematic — the cards are the show, UI stays out of the way
+   IDEA: a product lookbook spinning on a turntable seen from above at an angle
+   PICTURE: the full-screen tilted ring of cards itself
+   COLOUR and TYPE: black stage, white type, one sky-blue accent; Space Grotesk (geometric grotesque, technical)
+   LAYOUT: full-bleed stage, small top bar, slide-up controls sheet */
+:root{color-scheme:dark;--bg:#000;--ink:#f4f4f4;--dim:#9a9a9a;--acc:#4da3ff;--sheet:rgba(22,22,24,.92);--btn:rgba(30,30,32,.8);--line:rgba(255,255,255,.14);--card:#1a1a1a;--halo:#000;--scrim:rgba(0,0,0,.72);--ring:rgba(255,255,255,.85);--seg:rgba(255,255,255,.08);--track:rgba(255,255,255,.14);--bubble:#2c2c30;--on-acc:#04121f}
+:root[data-ui=light]{color-scheme:light;--bg:#eef0f3;--ink:#121418;--dim:#5d636e;--acc:#1f6fd1;--sheet:rgba(255,255,255,.94);--btn:rgba(255,255,255,.85);--line:rgba(0,0,0,.12);--card:#d9dce1;--halo:rgba(238,240,243,.9);--scrim:rgba(238,240,243,.78);--ring:rgba(18,20,24,.85);--seg:rgba(0,0,0,.06);--track:rgba(0,0,0,.1);--bubble:#fff;--on-acc:#fff}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.5 "Space Grotesk",system-ui,sans-serif;overflow:hidden;-webkit-user-select:none;user-select:none}
+#root{height:100%}
+.loading{display:grid;place-items:center;height:100%;color:var(--dim)}
+.stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;touch-action:none;cursor:grab;overflow:hidden}
+.stage:active{cursor:grabbing}
+.plane{position:relative;width:0;height:0;transform-style:preserve-3d}
+.card{position:absolute;left:0;top:0;overflow:hidden;background:transparent;will-change:transform,filter,opacity;}
+.card img{width:100%;height:100%;object-fit:cover;display:block;pointer-events:none}
+.floor{position:absolute;left:50%;top:50%;border-radius:50%;background:radial-gradient(closest-side,rgba(77,163,255,.28),rgba(77,163,255,.08) 60%,rgba(0,0,0,0));pointer-events:none}
+.cap{position:fixed;left:0;right:0;bottom:max(28px,env(safe-area-inset-bottom));display:flex;flex-direction:column;align-items:center;gap:2px;pointer-events:none;z-index:3;text-shadow:0 2px 12px var(--halo)}
+.cap b{font-size:17px;font-weight:600;max-width:80vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cap span{font-size:13px;color:var(--dim);font-variant-numeric:tabular-nums}
+.top{position:fixed;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:center;gap:12px;padding:max(14px,env(safe-area-inset-top)) 16px 14px;pointer-events:none;z-index:8}
+.top h1{font-size:17px;font-weight:600;margin:0}
+.top p{margin:0;font-size:13px;color:var(--dim)}
+.btn{pointer-events:auto;min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);background:var(--btn);color:var(--ink);font:600 15px/1 inherit;font-family:inherit;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);cursor:pointer}
+.btn:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.btn.acc{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+.sheet{position:fixed;top:calc(max(14px,env(safe-area-inset-top)) + 54px);right:12px;width:min(380px,calc(100vw - 24px));z-index:7;background:var(--sheet);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);border:1px solid var(--line);border-radius:18px;box-shadow:0 20px 60px rgba(0,0,0,.35);padding:10px 16px 14px;max-height:calc(100dvh - max(14px,env(safe-area-inset-top)) - 66px);overflow-y:auto;transform-origin:top right;transform:translateY(-8px) scale(.96);opacity:0;visibility:hidden;transition:transform .22s ease,opacity .22s ease,visibility 0s .22s}
+.sheet.open{transform:none;opacity:1;visibility:visible;transition:transform .22s ease,opacity .22s ease}
+.scrim{position:fixed;inset:0;z-index:6}
+.sheet .row{display:grid;grid-template-columns:7.5em minmax(0,1fr) 3.4em;align-items:center;gap:10px;min-height:38px}
+.sheet label{font-size:14px;color:var(--dim)}
+.sheet output{font-size:13px;color:var(--dim);text-align:right;font-variant-numeric:tabular-nums}
+/* Slider: thin track, filled part in the accent, round thumb with a white
+   ring and soft shadow, value bubble above the thumb while dragging. */
+.rng{position:relative;height:28px;--th:16px}
+.rng input{-webkit-appearance:none;appearance:none;width:100%;height:28px;margin:0;background:transparent;cursor:pointer;touch-action:pan-y}
+.rng input::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--acc) var(--p),var(--track) var(--p))}
+.rng input::-moz-range-track{height:4px;border-radius:2px;background:var(--track)}
+.rng input::-moz-range-progress{height:4px;border-radius:2px;background:var(--acc)}
+.rng input::-webkit-slider-thumb{-webkit-appearance:none;width:var(--th);height:var(--th);margin-top:calc(2px - var(--th) / 2);border-radius:50%;background:var(--acc);border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3);transition:transform .15s}
+.rng input::-moz-range-thumb{width:var(--th);height:var(--th);box-sizing:border-box;border-radius:50%;background:var(--acc);border:2.5px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.3)}
+.rng input:active::-webkit-slider-thumb{transform:scale(1.2)}
+.rng input:focus-visible{outline:none}
+.rng input:focus-visible::-webkit-slider-thumb{box-shadow:0 0 0 4px rgba(77,163,255,.35)}
+.bub{position:absolute;bottom:calc(100% + 2px);left:calc(var(--p) + (var(--th) / 2) - (var(--p) * 0.16px / 1%));transform:translate(-50%,4px);padding:4px 8px;border-radius:7px;background:var(--bubble);color:var(--ink);font-size:12px;font-weight:500;white-space:nowrap;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:none;opacity:0;transition:opacity .15s,transform .15s;font-variant-numeric:tabular-nums}
+.bub::after{content:"";position:absolute;left:50%;top:100%;transform:translateX(-50%);border:5px solid transparent;border-top-color:var(--bubble)}
+.rng:active .bub,.rng:focus-within:has(input:focus-visible) .bub{opacity:1;transform:translate(-50%,0)}
+.seg{display:flex;gap:4px;padding:3px;border-radius:12px;background:var(--seg);justify-self:start}
+.seg button{min-height:34px;padding:0 16px;border:0;border-radius:9px;background:transparent;color:var(--dim);font:600 14px/1 inherit;font-family:inherit;cursor:pointer}
+.seg button.on{background:var(--acc);color:var(--on-acc)}
+.seg button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.tog{-webkit-appearance:none;appearance:none;justify-self:start;position:relative;width:18px;height:18px;margin:0 0 0 2px;border:1.5px solid var(--dim);border-radius:5px;background:transparent;cursor:pointer;transition:background .15s,border-color .15s}
+.tog:checked{background:var(--acc);border-color:var(--acc)}
+.tog:checked::after{content:"";position:absolute;left:5px;top:1.5px;width:4px;height:9px;border:solid var(--on-acc);border-width:0 2px 2px 0;transform:rotate(45deg)}
+.tog:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.field{padding-top:6px}
+.tb{display:flex;gap:8px;flex:none}
+.btn.on{border-color:var(--acc);color:var(--acc)}
+.grow{flex:1 1 140px}
+.field-head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px}
+.field-head label{font-size:14px;font-weight:600;color:var(--ink)}
+.field-head span{font-size:13px;color:var(--dim)}
+.drop{display:grid;grid-template-columns:repeat(auto-fill,minmax(64px,1fr));gap:8px;padding:10px;border:1.5px dashed var(--line);border-radius:14px;background:var(--seg);transition:border-color .2s,background .2s}
+.drop.over{border-color:var(--acc);background:rgba(77,163,255,.12)}
+.thumb{position:relative;aspect-ratio:1;border-radius:10px;overflow:hidden;background:transparent;outline:1px solid var(--line);outline-offset:-1px}
+.thumb img{width:100%;height:100%;object-fit:cover;display:block}
+.rm{position:absolute;top:3px;right:3px;width:24px;height:24px;border-radius:12px;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:16px;line-height:24px;padding:0;cursor:pointer}
+.rm::before{content:"";position:absolute;inset:-8px}
+.rm:disabled{display:none}
+.rm:focus-visible,.add:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.add{aspect-ratio:1;border-radius:10px;border:1.5px dashed var(--acc);background:transparent;color:var(--acc);font:600 12px/1.2 inherit;font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+.add span{font-size:24px;line-height:1}
+.foot{display:flex;margin-top:14px}
+.btn.reset{width:100%;backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--seg)}
+.btn.reset:hover{border-color:var(--dim)}
+
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
+.hint{font-size:13px;color:var(--dim);margin:10px 0 0}
+.lb{position:fixed;inset:0;z-index:4;background:rgba(0,0,0,0);transition:background .35s ease;cursor:zoom-out}
+.lb.on{background:var(--bg)}
+.lb img{position:fixed;object-fit:cover;filter:drop-shadow(0 24px 40px rgba(0,0,0,.35));transition:left .38s cubic-bezier(.2,1.25,.4,1),top .38s cubic-bezier(.2,1.25,.4,1),width .38s cubic-bezier(.2,1.25,.4,1),height .38s cubic-bezier(.2,1.25,.4,1),border-radius .38s}
+.lb p{position:fixed;left:0;right:0;bottom:max(24px,env(safe-area-inset-bottom));text-align:center;font-size:13px;color:var(--dim);margin:0;opacity:0;transition:opacity .3s}
+.lb.on p{opacity:1}
+@media(prefers-reduced-motion:reduce){.lb,.lb img,.lb p{transition:none}}
+
+@media(prefers-reduced-motion:reduce){.sheet{transition:none}}
+</style>
+</head>
+<body>
+<div id="root"><div class="loading">Loading the carousel…</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.24.7/babel.min.js"></script>
+
+<script type="text/babel" data-presets="react">
+const { useState, useRef, useEffect } = React;
+
+// Placeholder images drawn on a canvas (remote images can't load here).
+const PALETTES = [
+  ["#3b8fe8","#a9d4ff","#111"],["#2d7a3a","#8fd16a","#4da3ff"],["#1f6fd1","#cfe6ff","#222"],
+  ["#e8743b","#ffd2a8","#1b1b1b"],["#5a4bd6","#c8c0ff","#f4f4f4"],["#0f9e8e","#a6f0e4","#14213d"],
+  ["#d6336c","#ffc2d6","#1b1b1b"],["#2a2a2a","#6f6f6f","#4da3ff"],["#f2b705","#fff1b8","#222"],
+  ["#3e64ff","#b6c6ff","#0b0b0b"]
+];
+function makePlaceholder(i) {
+  const [a, b, ink] = PALETTES[i % PALETTES.length];
+  const c = document.createElement("canvas"); c.width = c.height = 400;
+  const g = c.getContext("2d");
+  const grad = g.createLinearGradient(0, 0, 0, 400);
+  grad.addColorStop(0, a); grad.addColorStop(1, b);
+  g.fillStyle = grad; g.fillRect(0, 0, 400, 400);
+  g.fillStyle = "rgba(255,255,255,.35)";
+  for (let k = 0; k < 4; k++) { g.beginPath(); g.ellipse(60 + k * 95, 80 + (k % 2) * 40, 70, 22, 0, 0, 7); g.fill(); }
+  g.fillStyle = ink; g.beginPath(); g.arc(200, 250, 95, Math.PI, 0); g.fill(); // cap-like dome
+  g.fillRect(105, 245, 240, 22);
+  g.fillStyle = "rgba(255,255,255,.9)"; g.font = "600 46px Space Grotesk, sans-serif";
+  g.textAlign = "center"; g.fillText(String(i + 1), 200, 225);
+  return c.toDataURL("image/jpeg", 0.85);
+}
+
+const CONTROLS = [
+  // Card size is worked out from these three: the ring's circumference is
+  // shared equally between the images, minus the spacing between them.
+  ["ring", "Ring size", 80, "2W", 1, "px"], ["count", "Images", 3, 30, 1, ""],
+  ["gap", "Spacing", 0, 200, 1, "px"], ["corner", "Corners", 0, 80, 1, "px"],
+  ["speed", "Speed", -30, 30, 1, "°/s"], ["tiltX", "Tilt X", 0, 85, 1, "°"],
+  ["tiltZ", "Tilt Z", -90, 90, 1, "°"], ["persp", "Perspective", 300, 3000, 10, ""],
+  ["blur", "Back blur", 0, 20, 0.5, "px"], ["fade", "Back fade", 0, 1, 0.05, ""],
+  ["dim", "Back dim", 0, 0.9, 0.05, ""], ["shadow", "Shadow", 0, 1, 0.05, ""],
+  ["focus", "Front zoom", 0, 0.5, 0.01, ""]
+];
+
+function defaults() {
+  const s = Math.min(window.innerWidth, window.innerHeight);
+  return { count: 10, ring: Math.round(s * 0.68), gap: Math.round(s * 0.045), corner: 18,
+    speed: 9, tiltX: 55, tiltZ: 25, persp: 1200, blur: 6, fade: 0.2,
+    dim: 0.45, shadow: 0.6, lift: 0.55, focus: 0.15, outline: false, theme: "dark" };
+}
+
+function OrbitCarousel({ images, p }) {
+  const stage = useRef(null);
+  const cards = useRef([]);
+  const cap = useRef(null);
+  const capI = useRef(-1);
+  const imgsRef = useRef(images); imgsRef.current = images;
+  useEffect(() => { capI.current = -1; }, [images, p.count]);
+  const rot = useRef(0);          // ring rotation, radians
+  const vel = useRef(0);          // fling / scroll velocity, rad/s
+  const ease = useRef(1);         // 0..1 multiplier on the auto spin
+  const drag = useRef(null);
+  const tap = useRef(null);
+  const pointers = useRef(new Map());
+  const pinch = useRef(null);
+  const pRef = useRef(p); pRef.current = p;
+  const [scale, setScale] = useState(1);
+  const scaleRef = useRef(1); scaleRef.current = scale;
+  const [lb, setLb] = useState(null); // lightbox: { i, src, from, shown }
+  const lbRef = useRef(null); lbRef.current = lb;
+
+  useEffect(() => {
+    let raf, last = performance.now();
+    const tick = (now) => {
+      const dt = Math.min((now - last) / 1000, 0.05); last = now;
+      const q = pRef.current, n = q.count, R = (q.ring / 2) * scaleRef.current,
+        S = Math.max(12, (Math.PI * q.ring * scaleRef.current) / n - q.gap);
+      // Ease the auto spin down while a finger is on the ring or a card is open.
+      const target = pointers.current.size || lbRef.current ? 0 : 1;
+      ease.current += (target - ease.current) * (1 - Math.exp(-dt * (target ? 1.5 : 6)));
+      rot.current += (q.speed * Math.PI / 180) * ease.current * dt;
+      if (!drag.current) {
+        rot.current += vel.current * dt;
+        vel.current *= Math.pow(0.18, dt); // glide, then settle
+      }
+      let best = -1, bestI = 0;
+      for (let i = 0; i < n; i++) {
+        const el = cards.current[i]; if (!el) continue;
+        const a = rot.current + (i / n) * Math.PI * 2;
+        const x = Math.cos(a) * R, y = Math.sin(a) * R;
+        const back = 1 - (Math.sin(a) + 1) / 2; // 0 front .. 1 back
+        const front = Math.pow(1 - back, 6);    // ~1 only near the very front
+        if (1 - back > best) { best = 1 - back; bestI = i; }
+        const z = S * q.lift;                   // card floats above the floor
+        el.style.width = el.style.height = S + "px";
+        // Shadow cast down onto the floor: further away with more lift.
+        const off = Math.round(S * (0.12 + q.lift * 0.25));
+        // drop-shadow follows the image's own shape, so transparent areas stay clear.
+        const shadow = q.shadow ? ` drop-shadow(0 ${off}px ${Math.round(S * 0.18)}px rgba(0,0,0,${(0.9 * q.shadow).toFixed(2)}))` : "";
+        // Move along the tilted ring, then undo the plane's tilt so the
+        // card faces the viewer flat (billboard).
+        el.style.transform = `translate3d(${x - S / 2}px,${y - S / 2}px,${z}px) rotateX(${-q.tiltX}deg) rotateZ(${-q.tiltZ}deg) scale(${1 + front * q.focus})`;
+        // Depth of field: sharp in front, blur grows faster towards the back.
+        el.style.filter = `blur(${(Math.pow(back, 1.6) * q.blur).toFixed(2)}px) brightness(${(1 - back * q.dim + front * 0.08).toFixed(3)})${shadow}`;
+        el.style.opacity = lbRef.current && lbRef.current.i === i ? 0 : 1 - back * q.fade;
+        el.style.zIndex = Math.round((1 - back) * 1000);
+      }
+      // Only the single front-most card gets the highlight ring.
+      for (let i = 0; i < n; i++) {
+        const el = cards.current[i]; if (!el) continue;
+        el.style.boxShadow = (i === bestI && q.outline ? `0 0 0 2px ${q.theme === "light" ? "rgba(18,20,24,.85)" : "rgba(255,255,255,.85)"},0 0 50px rgba(77,163,255,.35)` : "none");
+      }
+      if (cap.current && bestI !== capI.current && !lbRef.current) {
+        capI.current = bestI;
+        const img = imgsRef.current[bestI % imgsRef.current.length];
+        cap.current.querySelector("b").textContent = img.name;
+        cap.current.querySelector("span").textContent = `${bestI + 1} / ${n}`;
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+
+  // Mouse wheel / trackpad scroll spins the ring.
+  useEffect(() => {
+    const el = stage.current;
+    const onWheel = (e) => {
+      e.preventDefault();
+      vel.current = Math.max(-10, Math.min(10, vel.current + (e.deltaY + e.deltaX) * 0.004));
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
+  const angleAt = (e) => Math.atan2(e.clientY - window.innerHeight / 2, e.clientX - window.innerWidth / 2);
+  const dist = () => { const [a, b] = [...pointers.current.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+
+  const down = (e) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pointers.current.size === 2) { drag.current = null; tap.current = null; pinch.current = { d: dist(), s: scaleRef.current }; return; }
+    const card = e.target.closest && e.target.closest(".card");
+    tap.current = { x: e.clientX, y: e.clientY, t: performance.now(), i: card ? Number(card.dataset.i) : -1 };
+    drag.current = { a: angleAt(e), t: performance.now() }; vel.current = 0;
+  };
+  const move = (e) => {
+    if (!pointers.current.has(e.pointerId)) return;
+    pointers.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pinch.current && pointers.current.size === 2) {
+      setScale(Math.max(0.4, Math.min(2.5, pinch.current.s * dist() / pinch.current.d))); return;
+    }
+    if (tap.current && Math.hypot(e.clientX - tap.current.x, e.clientY - tap.current.y) > 8) tap.current = null;
+    if (!drag.current) return;
+    const a = angleAt(e), now = performance.now();
+    let d = a - drag.current.a; if (d > Math.PI) d -= 2 * Math.PI; if (d < -Math.PI) d += 2 * Math.PI;
+    rot.current += d;
+    const dt = Math.max((now - drag.current.t) / 1000, 0.008);
+    vel.current = Math.max(-12, Math.min(12, vel.current * 0.6 + (d / dt) * 0.4));
+    drag.current = { a, t: now };
+  };
+  const up = (e) => {
+    pointers.current.delete(e.pointerId);
+    if (pointers.current.size < 2) pinch.current = null;
+    if (pointers.current.size === 0) {
+      drag.current = null;
+      const t = tap.current; tap.current = null;
+      if (t && t.i >= 0 && performance.now() - t.t < 350) { vel.current = 0; openCard(t.i); }
+    }
+  };
+
+  const openCard = (i) => {
+    const el = cards.current[i]; if (!el) return;
+    const r = el.getBoundingClientRect();
+    setLb({ i, src: images[i % images.length].src, from: { left: r.left, top: r.top, width: r.width, height: r.height }, shown: false });
+    requestAnimationFrame(() => requestAnimationFrame(() => setLb((l) => l && { ...l, shown: true })));
+  };
+  const closeCard = () => {
+    if (!lb) return;
+    const el = cards.current[lb.i];
+    const r = el ? el.getBoundingClientRect() : null;
+    setLb((l) => l && { ...l, shown: false, from: r ? { left: r.left, top: r.top, width: r.width, height: r.height } : l.from });
+    setTimeout(() => setLb(null), 380);
+  };
+  useEffect(() => {
+    const k = (e) => { if (e.key === "Escape") closeCard(); };
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  });
+
+  const big = Math.min(window.innerWidth * 0.86, window.innerHeight * 0.7);
+  const to = { left: (window.innerWidth - big) / 2, top: (window.innerHeight - big) / 2, width: big, height: big };
+
+  return (
+    <>
+      <div ref={stage} className="stage" style={{ perspective: p.persp }}
+        onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+        {/* Floor glow: a flat ellipse matching the tilted ring, drawn in 2D */}
+        <div className="floor" style={{ width: p.ring * scale * 1.5, height: p.ring * scale * 1.5 * Math.cos(p.tiltX * Math.PI / 180), opacity: p.shadow, transform: `translate(-50%,-50%) rotate(${p.tiltZ}deg)` }} />
+        <div className="plane" style={{ transform: `rotateZ(${p.tiltZ}deg) rotateX(${p.tiltX}deg)` }}>
+          {Array.from({ length: p.count }, (_, i) => (
+            <div key={i} data-i={i} className="card" ref={(el) => (cards.current[i] = el)} style={{ borderRadius: p.corner }}>
+              <img src={images[i % images.length].src} alt={images[i % images.length].name} draggable={false} />
+            </div>
+          ))}
+        </div>
+      </div>
+      <div className="cap" ref={cap} aria-live="polite"><b></b><span></span></div>
+      {lb && (
+        <div className={"lb" + (lb.shown ? " on" : "")} onClick={closeCard} role="dialog" aria-label="Image">
+          <img src={lb.src} alt="" style={{ ...(lb.shown ? to : lb.from), borderRadius: lb.shown ? Math.max(p.corner, 20) : p.corner }} />
+          <p>Tap anywhere to close</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+const DEFAULT_IMAGES = () => Array.from({ length: 10 }, (_, i) => ({
+  id: "d" + i, src: makePlaceholder(i), name: "Look " + String(i + 1).padStart(2, "0")
+}));
+let nextId = 0;
+
+function ImageField({ images, onAdd, onRemove, onReset }) {
+  const file = useRef(null);
+  const mode = useRef("add"); // "upload" drops the default images, "add" keeps them
+  const [over, setOver] = useState(false);
+  const pick = (m) => { mode.current = m; file.current.click(); };
+  const take = (files, m = "add") => {
+    const list = [...files].filter((f) => f.type.startsWith("image/"))
+      .map((f) => ({ id: "u" + nextId++, src: URL.createObjectURL(f), name: f.name.replace(/\.[^.]+$/, "") }));
+    if (list.length) onAdd(list, m === "upload");
+  };
+  return (
+    <div className="field">
+      <div className="field-head">
+        <label>Images</label>
+        <span>{images.length} {images.length === 1 ? "image" : "images"}</span>
+      </div>
+      <div className={"drop" + (over ? " over" : "")}
+        onDragOver={(e) => { e.preventDefault(); setOver(true); }}
+        onDragLeave={() => setOver(false)}
+        onDrop={(e) => { e.preventDefault(); setOver(false); take(e.dataTransfer.files); }}>
+        {images.map((img) => (
+          <div className="thumb" key={img.id} title={img.name}>
+            <img src={img.src} alt={img.name} />
+            <button className="rm" aria-label={"Remove " + img.name} disabled={images.length <= 1}
+              onClick={() => onRemove(img.id)}>×</button>
+          </div>
+        ))}
+        <button className="add" onClick={() => pick("add")} aria-label="Add images">
+          <span>+</span>Add
+        </button>
+      </div>
+      <div className="actions">
+        <button className="btn acc grow" onClick={() => pick("upload")}>Upload images</button>
+        <button className="btn reset grow" onClick={onReset} aria-label="Reset to default images">Reset to default</button>
+      </div>
+      <p className="hint">Upload images replaces the default images; + adds to the current set. Tap × to remove one. Images stay on your device; nothing is uploaded.</p>
+      <input ref={file} type="file" accept="image/*" multiple hidden
+        onChange={(e) => { take(e.target.files, mode.current); e.target.value = ""; }} />
+    </div>
+  );
+}
+
+// ?embed hides the title and the Controls/Images panels (for portfolio embeds).
+// Settings can also be passed in the URL, e.g. ?embed&theme=light&speed=12
+const QS = new URLSearchParams(location.search);
+const EMBED = QS.has("embed");
+function fromQuery(d) {
+  const q = { ...d };
+  for (const k of Object.keys(d)) {
+    if (!QS.has(k)) continue;
+    const v = QS.get(k);
+    q[k] = typeof d[k] === "number" ? (isNaN(+v) ? d[k] : +v) : typeof d[k] === "boolean" ? v !== "0" && v !== "false" : v;
+  }
+  return q;
+}
+
+function App() {
+  const [p, setP] = useState(() => fromQuery(defaults()));
+  const [open, setOpen] = useState(null); // null | "controls" | "images"
+  const [images, setImages] = useState(DEFAULT_IMAGES);
+  useEffect(() => { document.documentElement.dataset.ui = p.theme; }, [p.theme]);
+  useEffect(() => {
+    const k = (e) => { if (e.key === "Escape") setOpen(null); };
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  }, []);
+
+  // The number of cards follows the image list (at least 3 so it stays a ring).
+  const setList = (list) => { setImages(list); setP((q) => ({ ...q, count: Math.max(list.length, 3) })); };
+  // Upload replaces the default images (keeping your own); + adds to everything.
+  const add = (list, dropDefaults) =>
+    setList([...(dropDefaults ? images.filter((i) => i.id[0] === "u") : images), ...list]);
+  const remove = (id) => {
+    const gone = images.find((i) => i.id === id);
+    if (gone && gone.id[0] === "u") URL.revokeObjectURL(gone.src);
+    setList(images.filter((i) => i.id !== id));
+  };
+  const resetImages = () => {
+    images.forEach((i) => i.id[0] === "u" && URL.revokeObjectURL(i.src));
+    setList(DEFAULT_IMAGES());
+  };
+  const resetSettings = () => setP({ ...defaults(), count: Math.max(images.length, 3) });
+  const toggle = (name) => setOpen((o) => (o === name ? null : name));
+
+  return (
+    <>
+      <OrbitCarousel images={images} p={p} />
+      {!EMBED && <>
+      <div className="top">
+        <div><h1>Orbit carousel</h1><p>Drag or scroll to spin · tap a card · pinch to resize</p></div>
+        <div className="tb">
+          <button className={"btn" + (open === "images" ? " on" : "")} onClick={() => toggle("images")} aria-expanded={open === "images"}>Images</button>
+          <button className={"btn" + (open === "controls" ? " on" : "")} onClick={() => toggle("controls")} aria-expanded={open === "controls"}>Controls</button>
+        </div>
+      </div>
+      {open && <div className="scrim" onPointerDown={() => setOpen(null)} />}
+      <div className={"sheet" + (open === "images" ? " open" : "")} aria-hidden={open !== "images"} role="dialog" aria-label="Images">
+        <ImageField images={images} onAdd={add} onRemove={remove} onReset={resetImages} />
+      </div>
+      <div className={"sheet" + (open === "controls" ? " open" : "")} aria-hidden={open !== "controls"} role="dialog" aria-label="Controls">
+        {CONTROLS.map(([k, label, min, max0, step, unit]) => { const max = max0 === "2W" ? Math.round(window.innerWidth * 2) : max0; return (
+          <div className="row" key={k}>
+            <label htmlFor={"c-" + k}>{label}</label>
+            <div className="rng" style={{ "--p": ((p[k] - min) / (max - min)) * 100 + "%" }}>
+              <input id={"c-" + k} type="range" min={min} max={max} step={step} value={p[k]}
+                onChange={(e) => setP((q) => ({ ...q, [k]: Number(e.target.value) }))} />
+              <span className="bub" aria-hidden="true">{p[k]}{unit}</span>
+            </div>
+            <output>{p[k]}{unit}</output>
+          </div>
+        ); })}
+        <div className="row">
+          <label>Theme</label>
+          <div className="seg" role="radiogroup" aria-label="Theme">
+            {["dark", "light"].map((t) => (
+              <button key={t} role="radio" aria-checked={p.theme === t} className={p.theme === t ? "on" : ""}
+                onClick={() => setP((q) => ({ ...q, theme: t }))}>{t === "dark" ? "Dark" : "Light"}</button>
+            ))}
+          </div>
+          <output></output>
+        </div>
+        <div className="row">
+          <label htmlFor="c-outline">Front outline</label>
+          <input id="c-outline" type="checkbox" className="tog" checked={p.outline}
+            onChange={(e) => setP((q) => ({ ...q, outline: e.target.checked }))} />
+          <output>{p.outline ? "On" : "Off"}</output>
+        </div>
+        <p className="hint">Card size: {Math.max(12, Math.round((Math.PI * p.ring) / p.count - p.gap))}px · auto from ring, images, spacing</p>
+        <div className="foot">
+          <button className="btn reset" onClick={resetSettings}>Reset settings</button>
+        </div>
+      </div>
+      </>}
+    </>
+  );
+}
+
+document.addEventListener("touchstart", () => {}, { passive: true }); // enables :active on iOS
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
